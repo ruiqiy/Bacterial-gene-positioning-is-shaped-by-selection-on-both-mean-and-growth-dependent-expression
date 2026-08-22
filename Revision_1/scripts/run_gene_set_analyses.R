@@ -293,12 +293,12 @@ run_tt_attenuation <- function(
       y <- dat$norm_pos
       beta_all <- cov(x, y) / var(x)
       beta_nonTT <- cov(x[!dat$is_tt], y[!dat$is_tt]) / var(x[!dat$is_tt])
-      delta_TT <- beta_all - beta_nonTT
+      delta_TT <- beta_nonTT - beta_all
 
       set.seed(947)
       delta_random <- replicate(B, {
         excluded <- sample.int(n_total, n_tt)
-        beta_all - cov(x[-excluded], y[-excluded]) / var(x[-excluded])
+        cov(x[-excluded], y[-excluded]) / var(x[-excluded]) - beta_all
       })
       Z_TT <- (delta_TT - mean(delta_random)) / stats::sd(delta_random)
       p_lower <- (sum(delta_random <= delta_TT) + 1) / (B + 1)
@@ -315,8 +315,7 @@ run_tt_attenuation <- function(
         Z_TT,
         p_emp_lower = p_lower,
         p_emp_upper = p_upper,
-        #p_emp = ifelse(delta_TT < 0, p_lower, p_upper)
-        p_emp = p_lower
+        p_emp = p_upper
       )
       nulls[[length(nulls) + 1]] <- tibble::tibble(
         dataset = dataset_name, predictor, delta_random
@@ -327,9 +326,9 @@ run_tt_attenuation <- function(
 }
 
 tt_predictor_labels <- c(
-  z_slope = "Growth rate slope (k)",
-  z_mean = "Mean expression (lnE)",
-  z_mean_promoter_strength = "Mean promoter strength"
+  z_slope = "Growth~dependence~'in'~expression~italic(k)",
+  z_mean = "Mean~expression~ln~italic(E)",
+  z_mean_promoter_strength = "Mean~promoter~strength"
 )
 
 plot_tt_attenuation <- function(
@@ -359,10 +358,17 @@ plot_tt_attenuation <- function(
           unname(tt_predictor_labels[predictor]),
           levels = unname(tt_predictor_labels)
         ),
-        annotation = sprintf(
-          "delta_TT = %.4f\nZ_TT = %.2f\nP = %.4f",
-          delta_TT, Z_TT, p_emp
-        )
+        p_value_annotation = dplyr::if_else(
+          p_emp < 0.001,
+          sub(
+            "^([0-9.]+)e-0*([0-9]+)$", "\\1 %*% 10^{-\\2}",
+            formatC(p_emp, format = "e", digits = 1)
+          ),
+          sprintf("'%.4f'", p_emp)
+        ),
+        delta_annotation = sprintf("Delta[plain(TT)] == '%.4f'", delta_TT),
+        p_annotation = sprintf("italic(P) == %s", p_value_annotation),
+        z_annotation = sprintf("italic(Z)[plain(TT)] == '%.2f'", Z_TT)
       )
     null_data <- panel_result$null |>
       dplyr::mutate(
@@ -384,10 +390,26 @@ plot_tt_attenuation <- function(
       ) +
       ggplot2::geom_text(
         data = summary_data,
-        ggplot2::aes(x = Inf, y = Inf, label = annotation),
-        vjust = 1.3, hjust = 1.1, size = 5, color = "black", fontface = "bold"
+        ggplot2::aes(x = Inf, y = Inf, label = delta_annotation),
+        vjust = 1.3, hjust = 1.1, size = 5, color = "black", fontface = "bold",
+        parse = TRUE
       ) +
-      ggplot2::facet_grid(dataset_label ~ predictor_label, scales = "free") +
+      ggplot2::geom_text(
+        data = summary_data,
+        ggplot2::aes(x = Inf, y = Inf, label = p_annotation),
+        vjust = 2.7, hjust = 1.1, size = 5, color = "black", fontface = "bold",
+        parse = TRUE
+      ) +
+      ggplot2::geom_text(
+        data = summary_data,
+        ggplot2::aes(x = Inf, y = Inf, label = z_annotation),
+        vjust = 4.1, hjust = 1.1, size = 5, color = "black", fontface = "bold",
+        parse = TRUE
+      ) +
+      ggplot2::facet_grid(
+        dataset_label ~ predictor_label, scales = "free",
+        labeller = ggplot2::labeller(predictor_label = ggplot2::label_parsed)
+      ) +
       ggplot2::theme_classic(base_size = 16) +
       ggplot2::theme(
         strip.background = ggplot2::element_rect(fill = "grey95", color = "grey70"),
@@ -399,7 +421,7 @@ plot_tt_attenuation <- function(
         panel.border = ggplot2::element_rect(color = "grey70", fill = NA)
       ) +
       ggplot2::labs(
-        x = "Change in positional regression coefficient after gene removal",
+        x = "Change in positional regression coefficient caused by gene removal",
         y = "Permutation count"
       )
   }
@@ -409,7 +431,7 @@ plot_tt_attenuation <- function(
     plot <- main_plot +
       ggplot2::labs(
         title = paste0("Transcription/Translation (TT) Attenuation Permutation Test (", title_suffix, ")"),
-        subtitle = "Observed raw delta_TT vs. delta_random from 10,000 equal-size gene removals"
+        subtitle = expression("Observed attenuation "*Delta[plain(TT)]*" vs. permutation "*Delta[plain(random)]*" from 10,000 equal-size gene removals")
       )
     height <- ifelse(length(display_order) > 5, 14, 9)
   } else {
@@ -420,7 +442,7 @@ plot_tt_attenuation <- function(
     main_plot <- main_plot +
       ggplot2::labs(
         title = paste0("Transcription/Translation (TT) Attenuation Permutation Test (", title_suffix, ")"),
-        subtitle = "Observed raw delta_TT vs. delta_random from 10,000 equal-size gene removals"
+        subtitle = expression("Observed attenuation "*Delta[plain(TT)]*" vs. permutation "*Delta[plain(random)]*" from 10,000 equal-size gene removals")
       )
     plot <- main_plot / bottom_row +
       patchwork::plot_layout(
