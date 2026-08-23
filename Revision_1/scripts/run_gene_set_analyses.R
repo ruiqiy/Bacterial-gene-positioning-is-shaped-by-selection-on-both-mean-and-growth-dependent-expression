@@ -371,8 +371,8 @@ run_tt_attenuation <- function(
 }
 
 tt_predictor_labels <- c(
-  z_slope = "Growth~dependence~'in'~expression~italic(k)",
   z_mean = "Mean~expression~ln~italic(E)",
+  z_slope = "Growth~dependence~'in'~expression~italic(k)",
   z_mean_promoter_strength = "Mean~promoter~strength"
 )
 
@@ -467,7 +467,7 @@ plot_tt_attenuation <- function(
       ) +
       ggplot2::labs(
         x = "Change in positional regression coefficient caused by gene removal",
-        y = "Permutation count"
+        y = "# of replicates"
       )
   }
 
