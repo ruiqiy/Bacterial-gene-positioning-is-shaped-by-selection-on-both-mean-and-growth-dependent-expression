@@ -55,6 +55,20 @@ gene_set_counts <- tidyr::crossing(
   dplyr::arrange(mapping_confidence_version, gene_set, match(dataset, dataset_order))
 
 # The only retained supp_* outputs are two multipage PDFs, one page per gene set.
+supp_dataset_order <- c(
+  "schmidt_2016", "peebo_2015", "li_2014_all", "valgepea_2013_prot",
+  "zhu_E_coli", "Goelzer_2015", "zhu_B_subtilis", "zhu_V_natriegens"
+)
+supp_species_labels <- c(
+  schmidt_2016 = "E. coli",
+  peebo_2015 = "E. coli",
+  li_2014_all = "E. coli",
+  valgepea_2013_prot = "E. coli",
+  zhu_E_coli = "E. coli",
+  Goelzer_2015 = "B. subtilis",
+  zhu_B_subtilis = "B. subtilis",
+  zhu_V_natriegens = "V. natriegens"
+)
 figure_data <- purrr::imap_dfr(
   analysis_base,
   function(data, dataset_name) {
@@ -65,6 +79,7 @@ figure_data <- purrr::imap_dfr(
           dplyr::filter(gene_set_membership(data, gene_set) %in% TRUE) |>
           dplyr::transmute(
             dataset_label = unname(name_map[dataset_name]),
+            species_label = unname(supp_species_labels[dataset_name]),
             gene_set = label,
             norm_pos,
             lnE = mean_ln,
@@ -75,7 +90,11 @@ figure_data <- purrr::imap_dfr(
   }
 ) |>
   dplyr::mutate(
-    dataset_label = factor(dataset_label, levels = unname(name_map[dataset_order])),
+    dataset_label = factor(dataset_label, levels = unname(name_map[supp_dataset_order])),
+    species_label = factor(
+      species_label,
+      levels = unique(unname(supp_species_labels[supp_dataset_order]))
+    ),
     gene_set = factor(gene_set, levels = unname(gene_set_labels))
   )
 
@@ -87,13 +106,26 @@ supp_position_plot <- function(response, gene_set_label) {
       is.finite(.data[[response]])
     )
   panel_stats <- plot_data |>
-    dplyr::group_by(dataset_label) |>
+    dplyr::group_by(species_label, dataset_label) |>
     dplyr::group_modify(~ {
       fit <- stats::lm(
         stats::reformulate("norm_pos", response = response),
         data = .x
       )
       coefficients <- summary(fit)$coefficients
+      correlation <- stats::cor(.x$norm_pos, .x[[response]], method = "pearson")
+      p_value <- coefficients["norm_pos", "Pr(>|t|)"]
+      correlation_annotation <- if (correlation < 0) {
+        sprintf("-'%.3f'", abs(correlation))
+      } else {
+        sprintf("'%.3f'", correlation)
+      }
+      p_annotation <- if (p_value < 0.01) {
+        exponent <- floor(log10(p_value))
+        sprintf("%.1f %%*%% 10^{%d}", p_value / 10^exponent, exponent)
+      } else {
+        sprintf("'%s'", formatC(p_value, format = "g", digits = 3))
+      }
       slope <- coefficients["norm_pos", "Estimate"]
       intercept <- coefficients["(Intercept)", "Estimate"]
       y_limits <- stats::quantile(
@@ -108,25 +140,25 @@ supp_position_plot <- function(response, gene_set_label) {
         y_max = y_limits[[2]],
         formula_annotation = sprintf(
           "paste(italic(r), ' = ', %s, ', ', italic(P), ' = ', %s)",
-          formatC(stats::cor(.x$norm_pos, .x[[response]], method = "pearson"), format = "g", digits = 3),
-          formatC(coefficients["norm_pos", "Pr(>|t|)"], format = "g", digits = 3)
+          correlation_annotation,
+          p_annotation
         ),
-        n_annotation = sprintf("paste(italic(n), ' = ', %d, '.')", nrow(.x))
+        n_annotation = sprintf("paste(italic(n), ' = ', %d)", nrow(.x))
       )
     }) |>
     dplyr::ungroup()
   display_data <- plot_data |>
     dplyr::left_join(
       panel_stats |>
-        dplyr::select(dataset_label, y_min, y_max),
-      by = "dataset_label"
+        dplyr::select(species_label, dataset_label, y_min, y_max),
+      by = c("species_label", "dataset_label")
     ) |>
     dplyr::filter(
       .data[[response]] >= y_min,
       .data[[response]] <= y_max
     )
   panel_ranges <- panel_stats |>
-    dplyr::select(dataset_label, y_min, y_max) |>
+    dplyr::select(species_label, dataset_label, y_min, y_max) |>
     tidyr::pivot_longer(
       cols = c(y_min, y_max),
       names_to = NULL,
@@ -157,7 +189,20 @@ supp_position_plot <- function(response, gene_set_label) {
       inherit.aes = FALSE, parse = TRUE,
       hjust = -0.05, vjust = -0.3, size = 4.5
     ) +
-    ggplot2::facet_wrap(~dataset_label, ncol = 3, scales = "free_y", drop = FALSE) +
+    ggh4x::facet_nested_wrap(
+      ggplot2::vars(species_label, dataset_label),
+      ncol = 3, scales = "free_y", drop = TRUE,
+      labeller = ggplot2::labeller(
+        species_label = ggplot2::as_labeller(
+          c(
+            "E. coli" = "italic(E.)~italic(coli)",
+            "B. subtilis" = "italic(B.)~italic(subtilis)",
+            "V. natriegens" = "italic(V.)~italic(natriegens)"
+          ),
+          default = ggplot2::label_parsed
+        )
+      )
+    ) +
     ggplot2::scale_x_continuous(
       limits = c(0, 1), breaks = c(0, 0.5, 1), labels = c("oriC", "mid", "ter")
     ) +
@@ -770,7 +815,14 @@ interaction_panel <- function(data, title, caption = NULL, facet_ncol = 2) {
       vjust = -0.6, size = 5.5, show.legend = FALSE, fontface = "bold"
     ) +
     ggplot2::facet_wrap(~outcome_label, scales = "free_x", ncol = facet_ncol) +
-    ggplot2::scale_color_manual(values = c("All Genes" = "#77BBDD", "Excl. TT Genes" = "#FF5522"), name = "Model") +
+    ggplot2::scale_color_manual(
+      values = c("All Genes" = "#77BBDD", "Excl. TT Genes" = "#FF5522"),
+      labels = c(
+        "All Genes" = "All Genes",
+        "Excl. TT Genes" = "Translation & transcription (TT) genes excluded"
+      ),
+      name = NULL
+    ) +
     ggplot2::labs(
       title = title,
       x = "Position x gene-class interaction coefficient (95% finite-sample t CI)",
