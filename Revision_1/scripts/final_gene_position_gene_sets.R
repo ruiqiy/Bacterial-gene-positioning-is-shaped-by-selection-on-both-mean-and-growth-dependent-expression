@@ -45,7 +45,7 @@ dir.create(
 setwd(ANALYSIS_OUTPUT_ROOT)
 
 # Discard any graphics drawn without an explicitly opened device. All retained
-# figures below use pdf() or ggsave(), so this prevents stray empty Rplots.pdf
+# figures below use explicit PLOS export devices, so this prevents stray empty Rplots.pdf
 # files without changing named analysis outputs.
 options(device = function(...) grDevices::pdf(file = NULL, ...))
 
@@ -71,6 +71,8 @@ suppressPackageStartupMessages({
   library(viridis)
   library(lmtest)
 })
+
+source(file.path(REVISION_ROOT, "scripts", "plos_figure_utils.R"))
 
 # Create output directories
 dir.create("figs", showWarnings = FALSE)
@@ -370,8 +372,8 @@ for (nm in names(DATASETS_FULL)) {
 # ===============================================
 # PLOTTING UTILITIES
 # ===============================================
-FONT_FAMILY <- "sans" 
-BASE_SIZE   <- 14 # Enlarged for publication
+FONT_FAMILY <- PLOS_FONT_FAMILY
+BASE_SIZE   <- PLOS_BASE_SIZE_PT
 
 strip_labeller_dataset <- function(x) {
   x_chr <- as.character(x)
@@ -379,15 +381,7 @@ strip_labeller_dataset <- function(x) {
 }
 
 theme_pub <- function(base_size = BASE_SIZE) {
-  theme_classic(base_size = base_size) +
-    theme(
-      text = element_text(family = FONT_FAMILY),
-      axis.text = element_text(color = "black"),
-      strip.background = element_rect(fill = "grey95", color = "grey70", linewidth = 0.3),
-      strip.text = element_text(face = "bold", size = base_size * 0.9),
-      plot.title = element_text(face = "bold", size = base_size * 1.1),
-      panel.spacing = unit(1.2, "lines")
-    )
+  theme_plos(base_size = base_size)
 }
 
 
@@ -479,15 +473,14 @@ if (length(cor_results) > 0) {
     geom_text(aes(label = sig, 
                   y = ifelse(estimate > 0, conf_high, conf_low),
                   vjust = ifelse(estimate > 0, -0.5, 1.5)), 
-              position = position_dodge(width = 0.6), size = 5, show.legend = FALSE, family = FONT_FAMILY) +
+              position = position_dodge(width = 0.6), size = PLOS_GEOM_TEXT_9,
+              show.legend = FALSE, family = FONT_FAMILY) +
     
     facet_grid(. ~ species, scales = "free_x", space = "free_x") +
     
     scale_color_manual(values = c("Mean Expression" = "#d7191c", "Growth-Dependent Slope" = "#2c7bb6")) +
     scale_y_continuous(expand = expansion(mult = 0.15)) +
     labs(
-      title = "Correlation with Continuous Gene Position (norm_pos)", 
-      subtitle = "Pearson correlation estimate \u00B1 95% Confidence Interval",
       y = "Correlation Coefficient (r)", 
       x = NULL, 
       color = "Predictor"
@@ -495,7 +488,11 @@ if (length(cor_results) > 0) {
     theme_pub() +
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
   
-  ggsave(file.path("figs", "correlation_continuous_position_WIDE.pdf"), p_cor, width = 14, height = 7)
+  save_plos_figure(
+    p_cor,
+    file.path("figs", "correlation_continuous_position_WIDE.pdf"),
+    width = 7.5, height = 4.5
+  )
 }
 
 if (length(spearman_results) > 0) {
@@ -512,18 +509,22 @@ if (length(spearman_results) > 0) {
     geom_hline(yintercept = 0, color = "grey60", linewidth = 0.5) +
     geom_col(position = position_dodge(width = 0.7), width = 0.6) +
     geom_text(aes(label = sig, y = estimate + sign(estimate)*0.02), 
-              position = position_dodge(width = 0.7), size = 5, show.legend = FALSE) +
+              position = position_dodge(width = 0.7), size = PLOS_GEOM_TEXT_9,
+              family = FONT_FAMILY, show.legend = FALSE) +
     facet_grid(. ~ species, scales = "free_x", space = "free_x") +
     scale_fill_manual(values = c("Mean Expression" = "#d7191c", "Growth-Dependent Slope" = "#2c7bb6")) +
     scale_y_continuous(expand = expansion(mult = 0.15)) +
     labs(
-      title = "Spearman Correlation with Continuous Gene Position (norm_pos)", 
       y = "Spearman's rho", x = NULL, fill = "Predictor"
     ) +
     theme_pub() +
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
   
-  ggsave(file.path("figs", "correlation_continuous_position_SPEARMAN.pdf"), p_spearman, width = 14, height = 7)
+  save_plos_figure(
+    p_spearman,
+    file.path("figs", "correlation_continuous_position_SPEARMAN.pdf"),
+    width = 7.5, height = 4.5
+  )
 }
 
 # ===============================================
@@ -713,7 +714,6 @@ plot_task12_volcano <- function(res_all, setting_str, out_pdf) {
     ) +
     
     labs(
-      title = paste("Meta-Volcano Plot", setting_str),
       x = expression(Median~log[2]("Fast" / "Slow"~Expression)),
       y = expression(-log[10](italic(p)*"-value"))
     ) +
@@ -723,7 +723,7 @@ plot_task12_volcano <- function(res_all, setting_str, out_pdf) {
       legend.box = "vertical"
     )
   
-  ggsave(out_pdf, p, width = 14, height = 6, device = grDevices::cairo_pdf)
+  save_plos_figure(p, out_pdf, width = 7.5, height = 4.5)
 }
 
 # Execute Volcano Plots
@@ -842,14 +842,15 @@ plot_task21_combined <- function(out21, gene_filter_val, out_pdf) {
         # If positive, vjust -0.5 (up); if negative, vjust 1.5 (down)
         vjust = ifelse(estimate > 0, -0.5, 1.5)
       ), 
-      size = 5, 
+      size = PLOS_GEOM_TEXT_9,
       family = FONT_FAMILY
     ) +
     
     # --- WALD BRACKET ---
     geom_segment(data = wald_dat, aes(x = 1, xend = 2, y = y_pos, yend = y_pos), inherit.aes = FALSE) +
     geom_text(data = wald_dat, aes(x = 1.5, y = y_pos, label = p_to_stars_ns(p_wald)), 
-              vjust = -0.5, size = 5, family = FONT_FAMILY, inherit.aes = FALSE) +
+              vjust = -0.5, size = PLOS_GEOM_TEXT_9,
+              family = FONT_FAMILY, inherit.aes = FALSE) +
     
     # Faceting and Scales
     ggh4x::facet_nested_wrap(vars(species, dataset), labeller = labeller(dataset = strip_labeller_dataset),
@@ -857,10 +858,10 @@ plot_task21_combined <- function(out21, gene_filter_val, out_pdf) {
 
     # Increased top expansion from 0.3 to 0.5 to add more vertical space
     scale_y_continuous(expand = expansion(mult = c(0.2, 0.5))) + 
-    labs(title = paste("Task 2.1 Coefficients -", gene_filter_val), y = "Estimate") +
+    labs(y = "Estimate") +
     theme_pub()
   
-  ggsave(out_pdf, p, width = 11, height = 8.6, device = grDevices::cairo_pdf)
+  save_plos_figure(p, out_pdf, width = 7.5, height = 6.5)
 }
 
 if (!is.null(task21_results_accumulator[["proteomics"]])) {
@@ -1038,20 +1039,24 @@ if (nrow(all_cons_res) > 0) {
     # Wald Bracket
     geom_segment(data = wald_ann, aes(x = 1, xend = 2, y = y_pos, yend = y_pos), inherit.aes = FALSE) +
     geom_text(data = wald_ann, aes(x = 1.5, y = y_pos + 0.05 * max(abs(all_cons_res$estimate)), label = p_to_stars_ns(p_wald)), 
-              vjust = -0.5, size = 6, family = if(exists("FONT_FAMILY")) FONT_FAMILY else "sans", inherit.aes = FALSE) +
+              vjust = -0.5, size = PLOS_GEOM_TEXT_10,
+              family = FONT_FAMILY, inherit.aes = FALSE) +
     
     # Stars
     geom_text(aes(label = p_to_stars_ns(p), 
                   y = ifelse(estimate > 0, estimate + 1.96 * se, estimate - 1.96 * se),
                   vjust = ifelse(estimate > 0, -0.5, 1.5)), 
-              size = 6, family = if(exists("FONT_FAMILY")) FONT_FAMILY else "sans") +
+              size = PLOS_GEOM_TEXT_10, family = FONT_FAMILY) +
     
     facet_wrap(~dataset, scales = "free_y") +  # Changed from Group
     scale_y_continuous(expand = expansion(mult = c(0.15, 0.3))) +
-    labs(title = "Consensus Models: Drivers of Position", y = "Estimate (Standardized)", x = "Predictor") +
+    labs(y = "Estimate (Standardized)", x = "Predictor") +
     theme_pub()
   
-  ggsave("figs/consensus_beta_regression_ALL.pdf", p_cons, width = 12, height = 5, device = grDevices::cairo_pdf)
+  save_plos_figure(
+    p_cons, "figs/consensus_beta_regression_ALL.pdf",
+    width = 7.5, height = 3.5
+  )
 } else {
   message("No consensus models converged. Skipping figure.")
 }
@@ -1292,15 +1297,16 @@ if (!is.null(all_sim_res) && nrow(all_sim_res) > 0) {
     ) +
     
     labs(
-      title = "Effect of Increasing Condition Count on Model Coefficients",
-      subtitle = "Mean \u00B1 Standard Error (SE) of 100 replicates. Gene universe fixed to Core Consensus.",
       x = "Number of Conditions Sampled",
       y = "Standardized Beta Coefficient"
     ) +
-    theme_pub() +
+    theme_plos_large() +
     theme(legend.position = "bottom")
   
-  ggsave("figs/downsampling_effect_size_evolution.pdf", p_sim, width = 12, height = 6)
+  save_plos_figure(
+    p_sim, "figs/downsampling_effect_size_evolution.pdf",
+    width = 7.5, height = 4.5
+  )
   
 } else {
   message("Downsampling simulation produced no results.")
@@ -1419,10 +1425,10 @@ create_species_hist <- function(sp_name) {
       x = "SD of Angle (Degrees)" # Always show X title
     ) +
     
-    theme_classic() +
+    theme_plos_large() +
     theme(
       legend.position = "right",
-      plot.title = element_text(face = "bold", size = 14),
+      plot.title = element_text(face = "bold", size = 12),
       axis.text = element_text(color = "black"),
       # Explicitly remove right axis elements
       axis.line.y.right = element_blank(),
@@ -1458,16 +1464,12 @@ p_bsub  <- create_species_hist("B. subtilis")
 # We'll stick to B. sub top.
 final_plot <- p_bsub / p_ecoli + 
   plot_layout(guides = "collect") +
-  plot_annotation(
-    title = "Stability of Growth-Dependent Expression",
-    subtitle = paste0("SD of Angle (arctan(slope)). Axis break applied for >", cutoff, " bin.")
-  )
+  plot_annotation(tag_levels = "a")
 
-ggsave(
-  filename = file.path("figs", "angle_sd_stability_break.pdf"),
-  plot = final_plot,
-  device = grDevices::cairo_pdf,
-  width = 8, height = 10
+save_plos_figure(
+  final_plot,
+  file.path("figs", "angle_sd_stability_break.pdf"),
+  width = 7.0, height = 8.5
 )
 
 message("Angle stability plot saved to figs/angle_sd_stability_break.pdf")
@@ -1640,7 +1642,10 @@ if (
     group_by(Metric) %>%
     summarise(
       Spearman_rho = cor(Value, norm_pos, method = "spearman", use = "complete.obs"),
-      p_value = cor.test(Value, norm_pos, method = "spearman", use = "complete.obs")$p.value,
+      p_value = cor.test(
+        Value, norm_pos, method = "spearman", exact = FALSE,
+        use = "complete.obs"
+      )$p.value,
       Pearson_r = cor(Value, norm_pos, method = "pearson", use = "complete.obs"),
       Pearson_p_value = cor.test(Value, norm_pos, method = "pearson", use = "complete.obs")$p.value,
       n_genes = n(),
@@ -1652,7 +1657,10 @@ if (
         group_by(Metric) %>%
          summarise(
           Spearman_rho = cor(Value, norm_pos, method = "spearman", use ="complete.obs"),
-            p_value = cor.test(Value, norm_pos, method = "spearman", use ="complete.obs")$p.value,
+            p_value = cor.test(
+              Value, norm_pos, method = "spearman", exact = FALSE,
+              use = "complete.obs"
+            )$p.value,
             Pearson_r = cor(Value, norm_pos, method = "pearson", use = "complete.obs"),
             Pearson_p_value = cor.test(Value, norm_pos, method = "pearson", use = "complete.obs")$p.value,
            n_genes = n(),
@@ -1709,10 +1717,14 @@ if (
            scale_x_continuous(breaks = c(0, 0.5, 1), labels = c("oriC", "mid","ter")) +
          scale_color_manual(values = c("Mean Expression" = "black", "Mean Promoter" = "#0072B2")) +
      coord_cartesian(ylim = c(min_expr, max_expr)) +    
-     annotate("text", x = 0.5, y = max_expr, label = eq_expr, vjust = 1, color = "black", fontface = "bold") +
-     annotate("text", x = 0.5, y = max_expr - (max_expr - min_expr)*0.06, label = eq_prom, vjust = 1, color = "#0072B2", fontface = "bold") +
-     labs(title = "Panel A: Expression Level & Promoter Strength", x =NULL) +
-     theme_pub() +
+     annotate("text", x = 0.5, y = max_expr, label = eq_expr, vjust = 1,
+              color = "black", fontface = "bold", family = FONT_FAMILY,
+              size = PLOS_GEOM_TEXT_10) +
+     annotate("text", x = 0.5, y = max_expr - (max_expr - min_expr)*0.06,
+              label = eq_prom, vjust = 1, color = "#0072B2", fontface = "bold",
+              family = FONT_FAMILY, size = PLOS_GEOM_TEXT_10) +
+     labs(x = NULL) +
+     theme_plos_large() +
      theme(legend.position = "top", legend.title = element_blank())
   
   # --- PANEL B ---
@@ -1753,10 +1765,14 @@ if (
         scale_x_continuous(breaks = c(0, 0.5, 1), labels = c("oriC", "mid",  "ter")) +
         scale_color_manual(values = c("Growth Slope" = "black", "Diff (LB-M9)"= "#D55E00")) +    
       coord_cartesian(ylim = c(min_slope, max_slope)) +
-         annotate("text", x = 0.5, y = max_slope, label = eq_slope, vjust = 1, color = "black", fontface = "bold") +
-         annotate("text", x = 0.5, y = max_slope - (max_slope - min_slope)*0.06, label = eq_diff, vjust = 1, color = "#D55E00", fontface = "bold") +
-         labs(title = "Panel B: Growth Slope & Promoter Diff", x = "Normalized Position") +
-       theme_pub() +
+         annotate("text", x = 0.5, y = max_slope, label = eq_slope, vjust = 1,
+                  color = "black", fontface = "bold", family = FONT_FAMILY,
+                  size = PLOS_GEOM_TEXT_10) +
+         annotate("text", x = 0.5, y = max_slope - (max_slope - min_slope)*0.06,
+                  label = eq_diff, vjust = 1, color = "#D55E00", fontface = "bold",
+                  family = FONT_FAMILY, size = PLOS_GEOM_TEXT_10) +
+         labs(x = "Normalized Position") +
+       theme_plos_large() +
         theme(legend.position = "top", legend.title = element_blank())
   
   prom_reg_stats <- tibble(
@@ -1769,8 +1785,11 @@ if (
   )
   write_csv(prom_reg_stats, file.path("tables", "promoter_strength_regression_stats.csv"))
   
-  final_prom_plot <- p1 / p2
-  ggsave("figs/promoter_strength_dual_axis_scatter.pdf", final_prom_plot, width = 8, height = 10)
+  final_prom_plot <- p1 / p2 + plot_annotation(tag_levels = "a")
+  save_plos_figure(
+    final_prom_plot, "figs/promoter_strength_dual_axis_scatter.pdf",
+    width = 7.0, height = 8.5
+  )
 
   message("Promoter analysis complete. Table saved to tables/promoter_strength_correlations.csv. Plot saved to figs/promoter_strength_dual_axis_shared.pdf")
 } else {
