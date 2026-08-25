@@ -54,7 +54,7 @@ gene_set_counts <- tidyr::crossing(
   }) |>
   dplyr::arrange(mapping_confidence_version, gene_set, match(dataset, dataset_order))
 
-# The only retained supp_* outputs are two multipage PDFs, one page per gene set.
+# Retain compact multipage SI PDFs, one page per gene set.
 supp_dataset_order <- c(
   "schmidt_2016", "peebo_2015", "li_2014_all", "valgepea_2013_prot",
   "zhu_E_coli", "Goelzer_2015", "zhu_B_subtilis", "zhu_V_natriegens"
@@ -181,13 +181,15 @@ supp_position_plot <- function(response, gene_set_label) {
       data = panel_stats,
       ggplot2::aes(x = -Inf, y = -Inf, label = formula_annotation),
       inherit.aes = FALSE, parse = TRUE,
-      hjust = -0.05, vjust = -1.8, size = 4.5
+      hjust = -0.05, vjust = -1.8, size = PLOS_GEOM_TEXT_10,
+      family = FONT_FAMILY
     ) +
     ggplot2::geom_text(
       data = panel_stats,
       ggplot2::aes(x = -Inf, y = -Inf, label = n_annotation),
       inherit.aes = FALSE, parse = TRUE,
-      hjust = -0.05, vjust = -0.3, size = 4.5
+      hjust = -0.05, vjust = -0.3, size = PLOS_GEOM_TEXT_10,
+      family = FONT_FAMILY
     ) +
     ggh4x::facet_nested_wrap(
       ggplot2::vars(species_label, dataset_label),
@@ -213,27 +215,21 @@ supp_position_plot <- function(response, gene_set_label) {
       x = "Normalized gene position",
       y = response
     ) +
-    ggplot2::theme_classic(base_size = 16) +
+    theme_plos_large() +
     ggplot2::theme(
-      strip.background = ggplot2::element_rect(fill = "grey95", colour = "grey70"),
-      strip.text = ggplot2::element_text(face = "bold", size = 14),
-      axis.text = ggplot2::element_text(size = 14),
-      axis.title = ggplot2::element_text(size = 16, face = "bold"),
-      plot.title = ggplot2::element_text(size = 20, face = "bold"),
-      plot.subtitle = ggplot2::element_text(size = 15),
-      panel.spacing = grid::unit(1, "lines")
+      panel.spacing = grid::unit(4, "pt")
     )
 }
 
 for (response in c("lnE", "k")) {
-  grDevices::pdf(
-    file.path("figs", paste0("supp_", response, "_by_position_all_gene_sets.pdf")),
-    width = 14, height = 8, onefile = TRUE
-  )
-  for (gene_set_label in unname(gene_set_labels)) {
-    print(supp_position_plot(response, gene_set_label))
+  supp_pdf <- file.path("figs", paste0("supp_", response, "_by_position_all_gene_sets.pdf"))
+  open_plos_multipage_pdf(supp_pdf, width = 7.5, height = 8.5)
+  for (gene_set in names(gene_set_labels)) {
+    supp_plot <- supp_position_plot(response, unname(gene_set_labels[[gene_set]]))
+    print(supp_plot)
   }
   grDevices::dev.off()
+  check_plos_file_size(supp_pdf, strict = FALSE)
 }
 
 # Inverse-variance consensus estimates used by TT and interaction analyses.
@@ -382,7 +378,8 @@ plot_tt_attenuation <- function(
   filename,
   display_order,
   bottom_result = NULL,
-  bottom_display_order = NULL
+  bottom_display_order = NULL,
+  large_text = FALSE
 ) {
   label_map <- c(
     name_map,
@@ -390,6 +387,9 @@ plot_tt_attenuation <- function(
     bsub_consensus = "B. subtilis Consensus",
     vnat_consensus = "V. natriegens"
   )
+
+  annotation_size <- if (isTRUE(large_text)) PLOS_GEOM_TEXT_10 else PLOS_GEOM_TEXT_8
+  panel_theme <- if (isTRUE(large_text)) theme_plos_large() else theme_plos()
 
   build_panel <- function(panel_result, panel_display_order) {
     panel_display_order <- sub(" dataset$", "", panel_display_order)
@@ -436,33 +436,30 @@ plot_tt_attenuation <- function(
       ggplot2::geom_text(
         data = summary_data,
         ggplot2::aes(x = Inf, y = Inf, label = delta_annotation),
-        vjust = 1.3, hjust = 1.1, size = 5, color = "black", fontface = "bold",
+        vjust = 1.3, hjust = 1.1, size = annotation_size,
+        family = FONT_FAMILY, color = "black", fontface = "bold",
         parse = TRUE
       ) +
       ggplot2::geom_text(
         data = summary_data,
         ggplot2::aes(x = Inf, y = Inf, label = p_annotation),
-        vjust = 2.7, hjust = 1.1, size = 5, color = "black", fontface = "bold",
+        vjust = 2.7, hjust = 1.1, size = annotation_size,
+        family = FONT_FAMILY, color = "black", fontface = "bold",
         parse = TRUE
       ) +
       ggplot2::geom_text(
         data = summary_data,
         ggplot2::aes(x = Inf, y = Inf, label = z_annotation),
-        vjust = 4.1, hjust = 1.1, size = 5, color = "black", fontface = "bold",
+        vjust = 4.1, hjust = 1.1, size = annotation_size,
+        family = FONT_FAMILY, color = "black", fontface = "bold",
         parse = TRUE
       ) +
       ggplot2::facet_grid(
         dataset_label ~ predictor_label, scales = "free",
         labeller = ggplot2::labeller(predictor_label = ggplot2::label_parsed)
       ) +
-      ggplot2::theme_classic(base_size = 16) +
+      panel_theme +
       ggplot2::theme(
-        strip.background = ggplot2::element_rect(fill = "grey95", color = "grey70"),
-        strip.text = ggplot2::element_text(face = "bold", size = 14),
-        axis.text = ggplot2::element_text(size = 14),
-        axis.title = ggplot2::element_text(size = 16, face = "bold"),
-        plot.title = ggplot2::element_text(size = 20, face = "bold"),
-        plot.subtitle = ggplot2::element_text(size = 15),
         panel.border = ggplot2::element_rect(color = "grey70", fill = NA)
       ) +
       ggplot2::labs(
@@ -478,7 +475,6 @@ plot_tt_attenuation <- function(
         title = paste0("Transcription/Translation (TT) Attenuation Permutation Test (", title_suffix, ")"),
         subtitle = expression("Observed attenuation "*Delta[plain(TT)]*" vs. permutation "*Delta[plain(random)]*" from 10,000 equal-size gene removals")
       )
-    height <- ifelse(length(display_order) > 5, 14, 9)
   } else {
     bottom_plot <- build_panel(bottom_result, bottom_display_order)
     bottom_row <- bottom_plot +
@@ -493,11 +489,13 @@ plot_tt_attenuation <- function(
       patchwork::plot_layout(
         heights = c(length(display_order), length(bottom_display_order))
       )
-    height <- ifelse(length(display_order) > 5, 17, 12)
   }
 
-  ggplot2::ggsave(file.path("figs", paste0(filename, ".pdf")), plot, width = 14, height = height)
-  ggplot2::ggsave(file.path("figs", paste0(filename, ".png")), plot, width = 14, height = height, dpi = 300)
+  save_plos_figure(
+    plot,
+    file.path("figs", paste0(filename, ".pdf")),
+    width = 7.5, height = 8.5
+  )
 }
 
 tt_individual <- run_tt_attenuation(analysis_base)
@@ -614,7 +612,8 @@ plot_tt_attenuation(
   tt_consensus,
   "Consensus Datasets",
   "tt_attenuation_consensus",
-  c("E. coli Consensus", "B. subtilis Consensus", "V. natriegens")
+  c("E. coli Consensus", "B. subtilis Consensus", "V. natriegens"),
+  large_text = TRUE
 )
 
 attach_interaction_annotations <- function(dataset_name) {
@@ -770,18 +769,10 @@ interaction_effects <- purrr::map_dfr(interaction_fits, "interaction") |>
   dplyr::mutate(p_value_fdr = p.adjust(p_value, method = "fdr"))
 
 interaction_theme <- function() {
-  ggplot2::theme_classic(base_size = 16) +
+  theme_plos() +
     ggplot2::theme(
-      axis.text = ggplot2::element_text(color = "black", size = 14),
-      axis.title = ggplot2::element_text(face = "bold", size = 16),
-      strip.background = ggplot2::element_rect(fill = "grey92", color = "grey70"),
-      strip.text = ggplot2::element_text(face = "bold", size = 14),
-      plot.title = ggplot2::element_text(face = "bold", size = 20),
-      plot.caption = ggplot2::element_text(size = 13, hjust = 0),
-      legend.title = ggplot2::element_text(size = 15),
-      legend.text = ggplot2::element_text(size = 14),
       legend.position = "bottom",
-      panel.spacing = grid::unit(1.2, "lines")
+      panel.spacing = grid::unit(4, "pt")
     )
 }
 
@@ -812,7 +803,8 @@ interaction_panel <- function(data, title, caption = NULL, facet_ncol = 2) {
     ggplot2::geom_text(
       ggplot2::aes(label = significance),
       position = ggplot2::position_dodge(width = 0.65),
-      vjust = -0.6, size = 5.5, show.legend = FALSE, fontface = "bold"
+      vjust = -0.6, size = PLOS_GEOM_TEXT_8, family = FONT_FAMILY,
+      show.legend = FALSE, fontface = "bold"
     ) +
     ggplot2::facet_wrap(~outcome_label, scales = "free_x", ncol = facet_ncol) +
     ggplot2::scale_color_manual(
@@ -858,7 +850,7 @@ consensus_plot <- interaction_panel(
     ),
   "Consensus Datasets: Position x Gene-Class Interaction Effects",
   caption,
-  facet_ncol = 4
+  facet_ncol = 2
 )
 
 individual_plot_data <- interaction_plot_data |>
@@ -870,10 +862,14 @@ individual_plot <- interaction_panel(
   caption
 )
 
-ggplot2::ggsave("figs/fig_interaction_coefficients_forest_consensus.pdf", consensus_plot, width = 20, height = 7)
-ggplot2::ggsave("figs/fig_interaction_coefficients_forest_consensus.png", consensus_plot, width = 20, height = 7, dpi = 300)
-ggplot2::ggsave("figs/fig_interaction_coefficients_forest_individual.pdf", individual_plot, width = 13, height = 10)
-ggplot2::ggsave("figs/fig_interaction_coefficients_forest_individual.png", individual_plot, width = 13, height = 10, dpi = 300)
+save_plos_figure(
+  consensus_plot, "figs/fig_interaction_coefficients_forest_consensus.pdf",
+  width = 7.5, height = 6.5
+)
+save_plos_figure(
+  individual_plot, "figs/fig_interaction_coefficients_forest_individual.pdf",
+  width = 7.5, height = 8.5
+)
 
 readr::write_csv(gene_set_counts, "tables/gene_set_dataset_counts.csv")
 readr::write_csv(tt_individual$summary, "tables/tt_attenuation_individual.csv")
