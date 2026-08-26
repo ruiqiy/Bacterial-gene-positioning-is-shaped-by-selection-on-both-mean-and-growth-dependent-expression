@@ -4,17 +4,12 @@ This directory contains the R pipeline used to convert published bacterial prote
 
 The pipeline analyzes eight datasets from *Escherichia coli*, *Bacillus subtilis*, and *Vibrio natriegens*. It runs five gene universes: all eligible genes, PanKB core genes, PanKB accessory genes (including rare genes), transcription/translation genes, and all other genes.
 
-## Repository contents and data availability
-
-This public package contains the analysis scripts, raw-workbook extraction manifest, compact reference tables, QC reports, and analysis results. It intentionally does **not** redistribute third-party supplementary workbooks, database exports, reference GFF files, the local R package library, regenerable intermediate datasets, or the separate manuscript-figure collection.
-
-See [`THIRD_PARTY_DATA.md`](THIRD_PARTY_DATA.md) for the required filenames, official source links, and retrieval notes for the source files used in this analysis. After placing those inputs under `data/raw_data/`, the pipeline recreates the omitted intermediate directories without changing the source files.
-
 ## Quick start
 
-1.  Follow [`THIRD_PARTY_DATA.md`](THIRD_PARTY_DATA.md) to obtain the required inputs, keep the specified filenames, and place them under `Revision_1/data/raw_data/` using the structure below.
-2.  Install the required R packages. Optionally, place a project-local library at `Revision_1/R_libs/`; that directory is not included in this submission.
-3.  From the directory containing `Revision_1/`, run:
+1.  Put every required input in `data/raw_data/` using the structure below.
+2.  Edit `GENE_POSITION_ROOT` in `scripts/run_pipeline.R` so it is the absolute path of the directory containing `Revision_1/`.
+3.  Install the required R packages. Optionally, place a project-local library at `Revision_1/R_libs/`; that directory is not included in this submission.
+4.  From the project root, run:
 
 ``` powershell
 Rscript .\Revision_1\scripts\run_pipeline.R
@@ -31,11 +26,11 @@ Revision_1/gene_set_analysis/
 `-- other/
 ```
 
-Each result directory contains `figs/` and `tables/`. `run_pipeline.R` locates the project from its own path; `GENE_POSITION_ROOT` may be set explicitly as an override. The optional UniProt download step is not called by the driver, so either generate the three TSVs first or supply previously downloaded copies as described in `THIRD_PARTY_DATA.md`.
+Each result directory contains `figs/` and `tables/`. The optional UniProt download step is not called by the driver; fixed raw TSV snapshots permit an offline pipeline run.
 
 ## Required input layout
 
-Third-party files shown below are required at runtime but are not stored in this public package. Generated directories such as `raw_extracted/`, `raw_mapped/`, `molecular_weight/`, `normalized_proteomics/`, `position_mapped_proteomics/`, and `analysis_ready_proteomics/` may be absent before the first run. The included `qc/` and `gene_set_analysis/` directories are the retained results from the reported run and may be regenerated.
+Generated directories such as `raw_extracted/`, `raw_mapped/`, `molecular_weight/`, `normalized_proteomics/`, `position_mapped_proteomics/`, `analysis_ready_proteomics/`, `qc/`, and `gene_set_analysis/` may be absent before the first run.
 
 ``` text
 <project-root>/
@@ -120,7 +115,7 @@ https://pankb.org/gene_function/genome_info/genes/csv/?species=SPECIES_KEY&genom
 | `Bacillus_subtilis` | `GCF_000009045.1` | `Bsub_focal_gene_info.csv` | `Bsub_Ecoli_gene_annotations.csv` |
 | `Vibrio_natriegens` | `GCF_001456255.1` | `Vnat_focal_gene_info.csv` | `Vnat_Ecoli_gene_annotations.csv` |
 
-The annotation stage joins focal genes to PanKB families, maps `original_locus_tag` to the reference identifier, and combines PanKB `accessory` and `rare` as the binary accessory class. PanKB data retrieval date: 2026-08-06.
+The annotation stage joins focal genes to PanKB families, maps `original_locus_tag` to the reference identifier, and combines PanKB `accessory` and `rare` as the binary accessory class. PanKB data retrieval date: 08/06/2026.
 
 ### Zhu molecular-weight TSVs
 
@@ -143,7 +138,7 @@ lmtest, patchwork, performance, purrr, readr, readxl, scales,
 stringr, tibble, tidyr, viridis
 ```
 
-Scripts prepend `Revision_1/R_libs/` to `.libPaths()`. The project-local directory is optional and is not included here; install missing packages in that directory or in a normal R library. The optional downloader also needs Internet access and `curl.exe`; PDF output uses Cairo where requested.
+Scripts prepend `Revision_1/R_libs/` and, on the original workstation, `C:/ASV_OTU/R_libs/` to `.libPaths()`. The project-local directory is optional and is not included here; install missing packages in that directory or in a normal R library. The optional downloader also needs Internet access and `curl.exe`; PDF output uses Cairo where requested.
 
 ## Workflow
 
@@ -206,16 +201,22 @@ flowchart TD
 
 ## Outputs and QC
 
-Each gene-set directory contains the main correlation, position-region, beta-regression, consensus, promoter, and stability outputs. The cross-gene-set supplementary module runs only during the `all` analysis and writes these additional files under `gene_set_analysis/all/`:
+Each gene-set directory contains the main correlation, position-region, beta-regression, consensus, promoter, and stability outputs as editable PDFs at final physical size. Final submission TIFFs are exported manually from the edited PDFs in Adobe Illustrator. The cross-gene-set supplementary module runs only during the `all` analysis and writes these additional files under `gene_set_analysis/all/`:
+
+### Data underlying manuscript figures
+
+All numerical values used to draw manuscript figures are in CSV files named `plotting_data_<figure>.csv`. Files for Fig 2-Fig 5 and Fig S1-Fig S8 are under `gene_set_analysis/all/tables/`; Fig S9 is under `gene_set_analysis/other/tables/`. Fig S8 is created only when downsampling is enabled.
+
+The processed, analysis-ready observations used to calculate the summary statistics shown in Fig 2, Fig 3, Fig S7, and Fig S9 are in `analysis_input_Fig2.csv`, `analysis_input_Fig3.csv`, and `analysis_input_S7.csv` under `gene_set_analysis/all/tables/`, and `analysis_input_S9.csv` under `gene_set_analysis/other/tables/`. These files contain the exact correlation or model inputs and exclude the raw third-party source files, which must be obtained as described above.
 
 ``` text
 figs/
 |-- supp_lnE_by_position_all_gene_sets.pdf       # five pages, one per gene universe
 |-- supp_k_by_position_all_gene_sets.pdf         # five pages, one per gene universe
-|-- tt_attenuation_individual.{pdf,png}
-|-- tt_attenuation_consensus.{pdf,png}
-|-- fig_interaction_coefficients_forest_individual.{pdf,png}
-`-- fig_interaction_coefficients_forest_consensus.{pdf,png}
+|-- tt_attenuation_individual.pdf
+|-- tt_attenuation_consensus.pdf
+|-- fig_interaction_coefficients_forest_individual.pdf
+`-- fig_interaction_coefficients_forest_consensus.pdf
 
 tables/
 |-- gene_set_dataset_counts.csv
@@ -225,4 +226,4 @@ tables/
 `-- interaction_models_interaction_term_summary.csv
 ```
 
-When downsampling is enabled, the `all/` directory also receives `figs/downsampling_effect_size_evolution.pdf`, `tables/downsampling_simulation_raw.csv`, and `tables/downsampling_simulation_summary.csv`. The driver creates or overwrites expected outputs but does not clean old results, so remove obsolete output files before a clean reproducibility run.
+When downsampling is enabled, the `all/` directory also receives `figs/downsampling_effect_size_evolution.pdf`, `tables/downsampling_simulation_raw.csv`, and `tables/plotting_data_S8.csv`. The driver creates or overwrites expected outputs but does not clean old results, so remove obsolete output files before a clean reproducibility run.

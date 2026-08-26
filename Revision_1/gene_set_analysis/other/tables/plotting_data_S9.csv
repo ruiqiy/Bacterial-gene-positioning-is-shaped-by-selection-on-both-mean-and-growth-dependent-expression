@@ -1,0 +1,17 @@
+dataset,metric,estimate,p_value,sig,species,dataset_clean,figure
+schmidt_2016,Mean Expression,-0.02704709046039429,0.22839658756865408,N.S.,E. coli,Schmidt dataset,S9
+schmidt_2016,Growth-Dependent Slope,-0.08053697119783229,3.2844435104902893e-4,***,E. coli,Schmidt dataset,S9
+peebo_2015,Mean Expression,0.03581091157984258,0.2485623001685223,N.S.,E. coli,Peebo dataset,S9
+peebo_2015,Growth-Dependent Slope,-0.050521471522184364,0.1034508886966747,N.S.,E. coli,Peebo dataset,S9
+li_2014_all,Mean Expression,-0.04964788625762335,0.002583010055623346,**,E. coli,Li dataset,S9
+li_2014_all,Growth-Dependent Slope,-0.16008430170771787,1.4612364425365533e-22,***,E. coli,Li dataset,S9
+valgepea_2013_prot,Mean Expression,0.005469828365598279,0.8531912295441775,N.S.,E. coli,Valgepea dataset,S9
+valgepea_2013_prot,Growth-Dependent Slope,-0.02215241044789448,0.45354491150316323,N.S.,E. coli,Valgepea dataset,S9
+Goelzer_2015,Mean Expression,-0.02146031202240305,0.5090563635874674,N.S.,B. subtilis,Goelzer dataset,S9
+Goelzer_2015,Growth-Dependent Slope,0.02348755202888977,0.46986426138348913,N.S.,B. subtilis,Goelzer dataset,S9
+zhu_B_subtilis,Mean Expression,0.05236241660784517,0.029891028147169228,*,B. subtilis,Zhu B. subtilis dataset,S9
+zhu_B_subtilis,Growth-Dependent Slope,0.016217485546491807,0.5014938643890645,N.S.,B. subtilis,Zhu B. subtilis dataset,S9
+zhu_E_coli,Mean Expression,-0.02262716739775797,0.35775290321022735,N.S.,E. coli,Zhu E. coli dataset,S9
+zhu_E_coli,Growth-Dependent Slope,0.010790431954282136,0.6610083750942085,N.S.,E. coli,Zhu E. coli dataset,S9
+zhu_V_natriegens,Mean Expression,-0.12645256233308316,2.311001790590195e-6,***,V. natriegens,Zhu V. natriegens dataset,S9
+zhu_V_natriegens,Growth-Dependent Slope,0.011069079922720873,0.6804269512263619,N.S.,V. natriegens,Zhu V. natriegens dataset,S9

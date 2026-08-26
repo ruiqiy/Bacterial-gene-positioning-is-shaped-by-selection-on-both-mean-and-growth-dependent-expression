@@ -49,7 +49,7 @@ setwd(ANALYSIS_OUTPUT_ROOT)
 # files without changing named analysis outputs.
 options(device = function(...) grDevices::pdf(file = NULL, ...))
 
-.libPaths(c(file.path(REVISION_ROOT, "R_libs"), .libPaths()))
+.libPaths(c(file.path(REVISION_ROOT, "R_libs"), "C:/ASV_OTU/R_libs", .libPaths()))
 
 ENABLE_DOWNSAMPLING <- FALSE
 
@@ -391,6 +391,12 @@ theme_pub <- function(base_size = BASE_SIZE) {
 message("\n[Correlation Check] Calculating correlations with continuous gene position...")
 cor_results <- list()
 spearman_results <- list()
+correlation_analysis_inputs <- list()
+manuscript_correlation_figure <- dplyr::case_when(
+  ACTIVE_GENE_SET == "all" ~ "Fig2",
+  ACTIVE_GENE_SET == "other" ~ "S9",
+  TRUE ~ NA_character_
+)
 
 for (nm in names(DATASETS)) {
   stats <- ds_gene_stats_list[[nm]]
@@ -402,6 +408,20 @@ for (nm in names(DATASETS)) {
   dat <- stats %>%
     left_join(df %>% select(gene, norm_pos) %>% distinct(), by = "gene") %>%
     filter(is.finite(norm_pos))
+
+  if (!is.na(manuscript_correlation_figure)) {
+    correlation_analysis_inputs[[nm]] <- dat %>%
+      transmute(
+        figure = manuscript_correlation_figure,
+        dataset = nm,
+        species = get_species_from_ds(nm),
+        reference_identifier = gene,
+        norm_pos,
+        n_env,
+        mean_ln,
+        slope
+      )
+  }
   
   # Mean Expression vs norm_pos
   dat_mean <- dat %>% filter(is.finite(mean_ln))
@@ -448,6 +468,16 @@ for (nm in names(DATASETS)) {
       estimate = ct_slope_sp$estimate, p_value = ct_slope_sp$p.value
     )
   }
+}
+
+if (!is.na(manuscript_correlation_figure) && length(correlation_analysis_inputs) > 0) {
+  write_csv(
+    bind_rows(correlation_analysis_inputs),
+    file.path(
+      "tables",
+      paste0("analysis_input_", manuscript_correlation_figure, ".csv")
+    )
+  )
 }
 
 if (length(cor_results) > 0) {
@@ -504,6 +534,16 @@ if (length(spearman_results) > 0) {
       dataset_clean = factor(strip_labeller_dataset(dataset), levels = strip_labeller_dataset(c(ecoli_ds, bsub_ds, vnat_ds))),
       metric = factor(metric, levels = c("Mean Expression", "Growth-Dependent Slope"))
     )
+
+  if (!is.na(manuscript_correlation_figure)) {
+    write_csv(
+      spearman_res_df %>% mutate(figure = manuscript_correlation_figure),
+      file.path(
+        "tables",
+        paste0("plotting_data_", manuscript_correlation_figure, ".csv")
+      )
+    )
+  }
   
   p_spearman <- ggplot(spearman_res_df, aes(x = dataset_clean, y = estimate, fill = metric)) +
     geom_hline(yintercept = 0, color = "grey60", linewidth = 0.5) +
@@ -529,7 +569,7 @@ if (length(spearman_results) > 0) {
 
 # ===============================================
 # Env-pair Wilcoxon test
-# Results in Fig.S1-S3 are produced by analyses where no filter of gene expression (gene_filter == "all")
+# Results in Figs. S2-S4 are produced by analyses where no filter of gene expression (gene_filter == "all")
 # or filter of expression fold change (fc_mode == "unfiltered") is applied.
 # ===============================================
 ln_expr_threshold <- log(1e-5)
@@ -537,6 +577,11 @@ cutoff_grid <- tibble(rel = c(0.00, 0.20, 0.50), abs = c(0.00, 0.10, 0.25))
 FC_MIN <- 0.1; FC_MAX <- 10.0
 
 task12_results_accumulator <- list()
+manuscript_task12_figures <- c(
+  proteomics_all_unfiltered_rel50_abs0.25 = "S2",
+  proteomics_all_unfiltered_rel20_abs0.1 = "S3",
+  proteomics_all_unfiltered_rel0_abs0 = "S4"
+)
 
 run_task12 <- function(assay_lab, ds_set) {
   message("\n[Task 1.2] Running for assay: ", assay_lab)
@@ -613,7 +658,9 @@ run_task12 <- function(assay_lab, ds_set) {
         if (length(rows) > 0) {
           res <- bind_rows(rows)
           out_tag <- paste(assay_lab, gene_filter, fc_mode, cut_lab, sep = "_")
-          write_csv(res, file.path("tables", paste0("task1_2_pairs_", out_tag, ".csv")))
+          if (!(ACTIVE_GENE_SET == "all" && out_tag %in% names(manuscript_task12_figures))) {
+            write_csv(res, file.path("tables", paste0("task1_2_pairs_", out_tag, ".csv")))
+          }
           
           fractions <- res %>% filter(is.finite(p)) %>%
             group_by(assay, cutoff, gene_filter, fc_mode, dataset, group) %>%
@@ -665,6 +712,16 @@ plot_task12_volcano <- function(res_all, setting_str, out_pdf) {
       x_bonf = -log10(0.05 / m),
       .groups = "drop"
     )
+
+  if (ACTIVE_GENE_SET == "all" && setting_str %in% names(manuscript_task12_figures)) {
+    figure_id <- unname(manuscript_task12_figures[[setting_str]])
+    write_csv(
+      df_plot %>%
+        left_join(bonf_lines, by = "species") %>%
+        mutate(figure = figure_id),
+      file.path("tables", paste0("plotting_data_", figure_id, ".csv"))
+    )
+  }
   
   # Check if any points actually exceeded the limits in the raw data
   has_pos_cap <- any(res_all$med_log2fc > MAX_FC, na.rm = TRUE)
@@ -932,6 +989,7 @@ extract_meta_stats <- function(ds_names) {
 # 2. Helper to Calculate Consensus and Run Regression
 # E. coli and B. subtilis calls below require presence in 3 and 2 datasets,
 # respectively. The interaction analysis is the only unfiltered exception.
+fig3_analysis_inputs <- list()
 run_consensus_pipeline <- function(ds_names, group_name, min_datasets = 1) {
   meta_df <- extract_meta_stats(ds_names)
   if (nrow(meta_df) == 0) return(NULL)
@@ -959,6 +1017,20 @@ run_consensus_pipeline <- function(ds_names, group_name, min_datasets = 1) {
       scale_slope = as.numeric(scale(consensus_slope)), 
       scale_mean  = as.numeric(scale(global_mean_ln))
     )
+
+  if (ACTIVE_GENE_SET == "all") {
+    fig3_analysis_inputs[[group_name]] <<- analysis_df %>%
+      transmute(
+        figure = "Fig3",
+        dataset = group_name,
+        reference_identifier = gene,
+        norm_pos,
+        global_mean_ln,
+        consensus_slope,
+        scale_mean,
+        scale_slope
+      )
+  }
   
   # --- MODELS ---
   # 1. Full Model
@@ -1012,12 +1084,24 @@ res_ecoli <- run_consensus_pipeline(ecoli_ds, "E. coli Consensus", min_datasets 
 res_bsub  <- run_consensus_pipeline(bsub_ds, "B. subtilis Consensus", min_datasets = 2)
 res_vnat  <- run_consensus_pipeline(vnat_ds, "V. natriegens", min_datasets = 1)
 
+if (ACTIVE_GENE_SET == "all" && length(fig3_analysis_inputs) > 0) {
+  write_csv(
+    bind_rows(fig3_analysis_inputs),
+    file.path("tables", "analysis_input_Fig3.csv")
+  )
+}
+
 # Combine
 all_cons_res <- bind_rows(res_ecoli, res_bsub, res_vnat)
 
 # Only proceed if we have results
 if (nrow(all_cons_res) > 0) {
-  write_csv(all_cons_res, file.path("tables", "consensus_model_results_with_var_part.csv"))
+  consensus_output_file <- if (ACTIVE_GENE_SET == "all") {
+    "plotting_data_Fig3.csv"
+  } else {
+    "consensus_model_results_with_var_part.csv"
+  }
+  write_csv(all_cons_res, file.path("tables", consensus_output_file))
   print(head(all_cons_res))
   all_cons_res <- all_cons_res %>%
     mutate(dataset = factor(dataset, levels = c("E. coli Consensus", "B. subtilis Consensus", "V. natriegens")))
@@ -1267,7 +1351,7 @@ if (!is.null(all_sim_res) && nrow(all_sim_res) > 0) {
   
   # Save Data
   write_csv(all_sim_res, file.path("tables", "downsampling_simulation_raw.csv"))
-  write_csv(sim_summary, file.path("tables", "downsampling_simulation_summary.csv"))
+  write_csv(sim_summary, file.path("tables", "plotting_data_S8.csv"))
   
   # Helper for Integer X-Axis Labels
   integer_breaks <- function(x) {
@@ -1364,6 +1448,14 @@ plot_data_full <- stats_df %>%
   ) %>%
   group_by(assay, x_pos, is_overflow, sign_consistent) %>%
   summarise(real_count = n(), .groups = "drop")
+
+if (ACTIVE_GENE_SET == "all") {
+  write_csv(
+    plot_data_full %>%
+      mutate(figure = "S6", bin_width = bw, overflow_cutoff = cutoff),
+    file.path("tables", "plotting_data_S6.csv")
+  )
+}
 
 # --- 3. Plotting Function ---
 create_species_hist <- function(sp_name) {
@@ -1730,6 +1822,46 @@ if (
   m_diff <- summary(lm(Diff_Promoter ~ norm_pos, data = merged_data))
   eq_slope <- sprintf("Slope: y = %.2fx %s %.2f (p = %.1e)", m_slope$coefficients[2,1], ifelse(m_slope$coefficients[1,1]<0, "-", "+"), abs(m_slope$coefficients[1,1]), m_slope$coefficients[2,4])
   eq_diff <- sprintf("Diff: y = %.2fx %s %.2f (p = %.1e)", m_diff$coefficients[2,1], ifelse(m_diff$coefficients[1,1]<0, "-", "+"), abs(m_diff$coefficients[1,1]), m_diff$coefficients[2,4])
+
+  if (ACTIVE_GENE_SET == "all") {
+    fig4_plotting_data <- bind_rows(
+      ecoli_consensus %>%
+        transmute(
+          figure = "Fig4", panel = "a", series = "Mean expression lnE",
+          gene, norm_pos, value = global_mean_ln, plot_y = global_mean_ln,
+          display_min = min_expr, display_max = max_expr,
+          intercept = m_expr$coefficients[1, 1], slope = m_expr$coefficients[2, 1],
+          p_value = m_expr$coefficients[2, 4]
+        ),
+      merged_data %>%
+        transmute(
+          figure = "Fig4", panel = "a", series = "Mean promoter strength",
+          gene, norm_pos, value = Mean_Str,
+          plot_y = (Mean_Str - min_prom) * scale_factor_1 + shift_1,
+          display_min = min_prom, display_max = max_prom,
+          intercept = m_prom$coefficients[1, 1], slope = m_prom$coefficients[2, 1],
+          p_value = m_prom$coefficients[2, 4]
+        ),
+      ecoli_consensus %>%
+        transmute(
+          figure = "Fig4", panel = "b", series = "Growth dependence in expression k",
+          gene, norm_pos, value = consensus_slope, plot_y = consensus_slope,
+          display_min = min_slope, display_max = max_slope,
+          intercept = m_slope$coefficients[1, 1], slope = m_slope$coefficients[2, 1],
+          p_value = m_slope$coefficients[2, 4]
+        ),
+      merged_data %>%
+        transmute(
+          figure = "Fig4", panel = "b", series = "Growth dependence in promoter strength",
+          gene, norm_pos, value = Diff_Promoter,
+          plot_y = (Diff_Promoter - min_diff) * scale_factor_diff + shift_2,
+          display_min = min_diff, display_max = max_diff,
+          intercept = m_diff$coefficients[1, 1], slope = m_diff$coefficients[2, 1],
+          p_value = m_diff$coefficients[2, 4]
+        )
+    )
+    write_csv(fig4_plotting_data, file.path("tables", "plotting_data_Fig4.csv"))
+  }
   
   p2 <- ggplot() +geom_point(data = ecoli_consensus, aes(x = norm_pos, y = consensus_slope,
                                                          color = "Growth Slope"), alpha = 0.05, stroke = 0) +

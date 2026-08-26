@@ -78,6 +78,7 @@ figure_data <- purrr::imap_dfr(
         data |>
           dplyr::filter(gene_set_membership(data, gene_set) %in% TRUE) |>
           dplyr::transmute(
+            gene,
             dataset_label = unname(name_map[dataset_name]),
             species_label = unname(supp_species_labels[dataset_name]),
             gene_set = label,
@@ -136,6 +137,9 @@ supp_position_plot <- function(response, gene_set_label) {
       tibble::tibble(
         slope,
         intercept,
+        pearson_r = correlation,
+        p_value,
+        n_genes = nrow(.x),
         y_min = y_limits[[1]],
         y_max = y_limits[[2]],
         formula_annotation = sprintf(
@@ -157,6 +161,40 @@ supp_position_plot <- function(response, gene_set_label) {
       .data[[response]] >= y_min,
       .data[[response]] <= y_max
     )
+
+  if (identical(gene_set_label, unname(gene_set_labels[["all"]]))) {
+    figure_id <- if (response == "lnE") "S1" else "S5"
+    plotting_data <- plot_data |>
+      dplyr::left_join(
+        panel_stats |>
+          dplyr::select(
+            species_label, dataset_label, slope, intercept, pearson_r,
+            p_value, n_genes, y_min, y_max
+          ),
+        by = c("species_label", "dataset_label")
+      ) |>
+      dplyr::transmute(
+        figure = figure_id,
+        gene,
+        species = as.character(species_label),
+        dataset = as.character(dataset_label),
+        response,
+        norm_pos,
+        value = .data[[response]],
+        displayed = value >= y_min & value <= y_max,
+        slope,
+        intercept,
+        pearson_r,
+        p_value,
+        n_genes,
+        display_min = y_min,
+        display_max = y_max
+      )
+    readr::write_csv(
+      plotting_data,
+      file.path("tables", paste0("plotting_data_", figure_id, ".csv"))
+    )
+  }
   panel_ranges <- panel_stats |>
     dplyr::select(species_label, dataset_label, y_min, y_max) |>
     tidyr::pivot_longer(
@@ -500,6 +538,18 @@ plot_tt_attenuation <- function(
 
 tt_individual <- run_tt_attenuation(analysis_base)
 tt_consensus <- run_tt_attenuation(consensus_analysis_base)
+fig5_plotting_data <- tt_consensus$null |>
+  dplyr::group_by(dataset, predictor) |>
+  dplyr::mutate(replicate = dplyr::row_number()) |>
+  dplyr::ungroup() |>
+  dplyr::left_join(tt_consensus$summary, by = c("dataset", "predictor")) |>
+  dplyr::mutate(figure = "Fig5") |>
+  dplyr::select(
+    figure, dataset, predictor, replicate, delta_random,
+    n_total, n_tt, beta_all, beta_nonTT, delta_TT, Z_TT,
+    p_emp_lower, p_emp_upper, p_emp
+  )
+readr::write_csv(fig5_plotting_data, "tables/plotting_data_Fig5.csv")
 plot_tt_attenuation(
   tt_individual, "Individual Datasets", "tt_attenuation_individual",
   unname(name_map[dataset_order])
@@ -748,7 +798,31 @@ fit_interaction_model <- function(data, outcome, dataset, species, dataset_type,
     confidence_interval_high = estimate + t_critical * std_error,
     n_obs = nrow(dat)
   )
-  list(slopes = slope_table, interaction = interaction_table)
+  analysis_input <- dat |>
+    dplyr::transmute(
+      figure = "S7",
+      dataset = .env$dataset,
+      species = .env$species,
+      dataset_type = .env$dataset_type,
+      outcome_raw = .env$outcome,
+      outcome_label = outcome_labels[[.env$outcome]],
+      filter_mode = ifelse(
+        exclude_tt,
+        "Excl. Trans/Transl (Sensitivity)",
+        "Full (All Genes)"
+      ),
+      reference_identifier,
+      norm_pos,
+      gene_class = as.character(binary_core_accessory_main),
+      is_transcription_translation,
+      outcome_value = .data[[outcome]]
+    )
+
+  list(
+    slopes = slope_table,
+    interaction = interaction_table,
+    analysis_input = analysis_input
+  )
 }
 
 interaction_fits <- list()
@@ -767,6 +841,7 @@ interaction_slopes <- purrr::map_dfr(interaction_fits, "slopes") |>
   dplyr::mutate(p_value_fdr = p.adjust(p_value, method = "fdr"))
 interaction_effects <- purrr::map_dfr(interaction_fits, "interaction") |>
   dplyr::mutate(p_value_fdr = p.adjust(p_value, method = "fdr"))
+interaction_analysis_inputs <- purrr::map_dfr(interaction_fits, "analysis_input")
 
 interaction_theme <- function() {
   theme_plos() +
@@ -839,15 +914,26 @@ consensus_plot_outcome_labels <- unname(outcome_labels[consensus_plot_outcomes])
 consensus_plot_data <- interaction_plot_data |>
   dplyr::filter(dataset %in% consensus_levels) |>
   dplyr::mutate(dataset = factor(dataset, levels = rev(consensus_levels)))
-consensus_plot <- interaction_panel(
-  consensus_plot_data |>
-    dplyr::filter(outcome_raw %in% consensus_plot_outcomes) |>
-    dplyr::mutate(
-      outcome_label = factor(
-        outcome_label,
-        levels = consensus_plot_outcome_labels
-      )
+s7_plotting_data <- consensus_plot_data |>
+  dplyr::filter(outcome_raw %in% consensus_plot_outcomes) |>
+  dplyr::mutate(
+    outcome_label = factor(
+      outcome_label,
+      levels = consensus_plot_outcome_labels
     ),
+    figure = "S7"
+  )
+readr::write_csv(s7_plotting_data, "tables/plotting_data_S7.csv")
+readr::write_csv(
+  interaction_analysis_inputs |>
+    dplyr::filter(
+      dataset %in% consensus_levels,
+      outcome_raw %in% consensus_plot_outcomes
+    ),
+  "tables/analysis_input_S7.csv"
+)
+consensus_plot <- interaction_panel(
+  s7_plotting_data,
   "Consensus Datasets: Position x Gene-Class Interaction Effects",
   caption,
   facet_ncol = 2
