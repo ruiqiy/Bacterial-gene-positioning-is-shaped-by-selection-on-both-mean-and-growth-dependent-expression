@@ -1327,14 +1327,6 @@ if (!is.null(all_sim_res) && nrow(all_sim_res) > 0) {
 # ===============================================
 message("\n[Angle Analysis] Running slope stability analysis...")
 
-if (!requireNamespace("ggbreak", quietly = TRUE)) {
-  message("Warning: 'ggbreak' package is required. Plotting standard histogram.")
-  USE_GGBREAK <- FALSE
-} else {
-  library(ggbreak)
-  USE_GGBREAK <- TRUE
-}
-
 # --- 1. Prepare Data ---
 slopes_ecoli <- extract_meta_stats(ecoli_ds) %>% mutate(assay = "E. coli")
 slopes_bsub  <- extract_meta_stats(bsub_ds)  %>% mutate(assay = "B. subtilis")
@@ -1378,40 +1370,44 @@ create_species_hist <- function(sp_name) {
   
   # Filter Data
   sp_data <- plot_data_full %>% filter(assay == sp_name)
-  
-  # Calculate Heights
-  counts_summary <- sp_data %>%
-    group_by(is_overflow) %>%
-    summarise(max_val = max(tapply(real_count, x_pos, sum)), .groups="drop")
-  
-  max_normal <- max(counts_summary$max_val[counts_summary$is_overflow == FALSE], na.rm = TRUE)
-  outlier_val <- max(counts_summary$max_val[counts_summary$is_overflow == TRUE], na.rm = TRUE)
-  
-  if(!is.finite(max_normal)) max_normal <- 0
-  if(!is.finite(outlier_val)) outlier_val <- 0
-  
-  # Define Axis Breaks: 
-  # We want standard ticks for the bottom, and ONLY the outlier value for the top.
-  # This trick removes all other labels above the break.
-  pretty_ticks <- pretty(c(0, max_normal), n = 4)
-  custom_breaks <- sort(unique(c(pretty_ticks, outlier_val)))
+  bin_heights <- sp_data %>%
+    group_by(x_pos, is_overflow) %>%
+    summarise(y = sum(real_count), .groups = "drop")
+  max_normal <- max(
+    bin_heights$y[!bin_heights$is_overflow],
+    na.rm = TRUE
+  )
+  overflow_line <- bin_heights %>% filter(is_overflow)
+  outlier_val <- max(overflow_line$y, na.rm = TRUE)
+  if (!is.finite(max_normal)) max_normal <- 0
+  if (!is.finite(outlier_val)) outlier_val <- 0
+  custom_breaks <- sort(unique(c(
+    pretty(c(0, max_normal), n = 4),
+    outlier_val
+  )))
   
   # Base Plot
   p <- ggplot(sp_data, aes(x = x_pos, y = real_count, fill = sign_consistent)) +
     geom_col(width = bw, position = "stack") +
-    
-    # Add Dashed Line for the Outlier Bar
-    geom_segment(data = subset(sp_data, is_overflow),
-                 aes(x = x_pos, xend = 0, y = outlier_val, yend = outlier_val),
-                 linetype = "dashed", color = "black", inherit.aes = FALSE) +
-    
-    scale_x_continuous(
-      breaks = c(seq(0, cutoff, by = 10), overflow_pos), 
-      labels = c(seq(0, cutoff, by = 10), paste0(">", cutoff))
+    geom_segment(
+      data = overflow_line,
+      aes(x = x_pos, xend = 0, y = y, yend = y),
+      linetype = "dashed", color = "black", inherit.aes = FALSE
     ) +
     
-    # Use Custom Breaks to force the label at outlier_val
-    scale_y_continuous(breaks = custom_breaks, expand = expansion(mult = c(0, 0.05))) +
+    scale_x_continuous(
+      breaks = c(seq(0, cutoff - 10, by = 10), overflow_pos),
+      labels = c(
+        as.character(seq(0, cutoff - 10, by = 10)),
+        paste0(">", cutoff)
+      ),
+      expand = expansion(add = c(0, 3))
+    ) +
+    
+    scale_y_continuous(
+      breaks = custom_breaks,
+      expand = expansion(mult = c(0, 0.05))
+    ) +
     
     scale_fill_manual(
       values = c("TRUE" = "#2c7bb6", "FALSE" = "#d7191c"),
@@ -1435,21 +1431,6 @@ create_species_hist <- function(sp_name) {
       axis.ticks.y.right = element_blank(),
       axis.text.y.right = element_blank()
     )
-  
-  # Apply Break
-  if (USE_GGBREAK && (outlier_val > 1.5 * max_normal)) {
-    break_start <- max_normal * 1.1
-    break_end   <- outlier_val * 0.9
-    
-    p <- p + 
-      scale_y_break(c(break_start, break_end), scales = 1, space = 0.5, ticklabels = NULL) +
-      theme(
-        # Ensure right axis is gone in the broken plot too
-        axis.line.y.right = element_blank(),
-        axis.ticks.y.right = element_blank(),
-        axis.text.y.right = element_blank()
-      )
-  }
   
   return(p)
 }
